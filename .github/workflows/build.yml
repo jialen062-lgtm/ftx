@@ -1,51 +1,83 @@
-name: Build Forge 1.20.1 Mod
+name: Build TACZYIGF R64 - Loadout UI
 
 on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'src/**'
+      - 'build.gradle'
+      - 'gradle.properties'
+      - 'settings.gradle'
+      - '.github/workflows/build-r64.yml'
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Compile TACZYIGF R64
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip mod source if needed
-        run: |
-          if [ -f "jujutsu-kaisen-forge-1.20.1-complete.zip" ]; then
-            unzip -o -q jujutsu-kaisen-forge-1.20.1-complete.zip
-          fi
-
-      - name: Set up JDK 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
+          distribution: temurin
           java-version: '17'
-          distribution: 'temurin'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.8'
 
-      - name: Build Mod JAR
+      - name: Verify R64 sources
+        shell: bash
         run: |
-          BUILD_FILE=$(find . -maxdepth 4 -name "build.gradle" | head -n 1)
-          if [ -z "$BUILD_FILE" ]; then
-            echo "错误：仍找不到 build.gradle"
-            ls -la
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$BUILD_FILE")
-          echo "找到项目目录: $PROJECT_DIR"
-          cd "$PROJECT_DIR"
-          gradle build --no-daemon
+          set -euo pipefail
+          test -f build.gradle
+          test -f settings.gradle
+          grep -q "version = '1.0.0-r64'" build.gradle
+          D=src/main/java/cn/blockforge/generated/taczcnpcalert/client
+          for f in UiScreen LoadoutScreen GunPickScreen GunModScreen GunPreview PanelData; do
+            test -f "$D/$f.java"
+          done
+          echo "R64 sources verified"
 
-      - name: Upload Built JAR
+      - name: Build
+        shell: bash
+        run: gradle --no-daemon clean build --stacktrace
+
+      - name: Collect JAR files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          find build/libs -maxdepth 1 -type f -name '*.jar' \
+            ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec cp {} release/ \;
+          test -n "$(find release -name '*.jar' -print -quit)" || { echo "::error::No JAR generated"; exit 1; }
+          ls -lh release/
+
+      - name: Upload R64 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jjkmod-1.20.1-jar
-          path: "**/build/libs/*.jar"
+          name: TACZYIGF-R64-Loadout-UI
+          path: release/*.jar
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TACZYIGF-R64-Build-Reports
+          path: |
+            build/reports/**
+            build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 30
