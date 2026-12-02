@@ -1,18 +1,29 @@
-name: Build TACZYIGF R64 - Loadout UI
+name: Build TACZYIGF R65
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
+    paths:
+      - 'src/**'
+      - 'build.gradle'
+      - 'gradle.properties'
+      - 'settings.gradle'
+      - 'TACZYIGF-R65-fixed.zip'
+      - '.github/workflows/build.yml'
   pull_request:
-    branches: [main, master]
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Compile TACZYIGF R64
+    name: Compile TACZYIGF R65
     runs-on: ubuntu-latest
 
     steps:
@@ -30,32 +41,28 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Extract source zip
+      - name: Locate or extract source
         shell: bash
         run: |
           set -euo pipefail
-          ZIP="TACZYIGF-R64.zip"
-          if [ -f "$ZIP" ]; then
+          ZIP_FILE="TACZYIGF-R65-fixed.zip"
+          if [ -f "$ZIP_FILE" ]; then
             rm -rf extracted-source
             mkdir -p extracted-source
-            unzip -oq "$ZIP" -d extracted-source
+            unzip -oq "$ZIP_FILE" -d extracted-source
+            PROJECT_DIR="extracted-source"
+          else
+            BUILD_FILE="$(find . -type f \( -name build.gradle -o -name build.gradle.kts \) -not -path './.git/*' | head -n 1)"
+            if [ -z "$BUILD_FILE" ]; then
+              echo "::error::Gradle project not found."
+              exit 1
+            fi
+            PROJECT_DIR="$(dirname "$BUILD_FILE")"
           fi
-
-      - name: Locate Gradle project
-        shell: bash
-        run: |
-          set -euo pipefail
-          BUILD_FILE="$(find . -maxdepth 4 -type f -name build.gradle -not -path './.git/*' | head -n 1)"
-          if [ -z "$BUILD_FILE" ]; then
-            echo "::error::build.gradle not found"
-            ls -la
-            exit 1
-          fi
-          PROJECT_DIR="$(dirname "$BUILD_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Found project: $PROJECT_DIR"
 
-      - name: Build
+      - name: Build Mod
         shell: bash
         run: |
           set -euo pipefail
@@ -67,15 +74,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          find "$PROJECT_DIR/build/libs" -maxdepth 1 -type f -name '*.jar' \
-            ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec cp {} release/ \;
-          test -n "$(find release -name '*.jar' -print -quit)" || { echo "::error::No JAR generated"; exit 1; }
+          find "$PROJECT_DIR/build/libs" \
+            -maxdepth 1 \
+            -type f \
+            -name '*.jar' \
+            ! -name '*-sources.jar' \
+            ! -name '*-javadoc.jar' \
+            -exec cp {} release/ \;
+          if [ -z "$(find release -name '*.jar' -print -quit)" ]; then
+            echo "::error::No JAR files generated."
+            exit 1
+          fi
           ls -lh release/
 
-      - name: Upload R64 artifact
+      - name: Upload Mod JAR
         uses: actions/upload-artifact@v4
         with:
-          name: TACZYIGF-R64-Loadout-UI
+          name: TACZYIGF-R65-Mod
           path: release/*.jar
           if-no-files-found: error
           retention-days: 30
@@ -84,8 +99,9 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: TACZYIGF-R64-Build-Reports
+          name: TACZYIGF-R65-Build-Reports
           path: |
             ${{ env.PROJECT_DIR }}/build/reports/**
+            ${{ env.PROJECT_DIR }}/build/logs/**
           if-no-files-found: ignore
           retention-days: 30
