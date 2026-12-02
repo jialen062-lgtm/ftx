@@ -4,12 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
-    paths:
-      - 'src/**'
-      - 'build.gradle'
-      - 'gradle.properties'
-      - 'settings.gradle'
-      - '.github/workflows/build-r64.yml'
   pull_request:
     branches: [main, master]
 
@@ -36,29 +30,44 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Verify R64 sources
+      - name: Extract source zip
         shell: bash
         run: |
           set -euo pipefail
-          test -f build.gradle
-          test -f settings.gradle
-          grep -q "version = '1.0.0-r64'" build.gradle
-          D=src/main/java/cn/blockforge/generated/taczcnpcalert/client
-          for f in UiScreen LoadoutScreen GunPickScreen GunModScreen GunPreview PanelData; do
-            test -f "$D/$f.java"
-          done
-          echo "R64 sources verified"
+          ZIP="TACZYIGF-R64.zip"
+          if [ -f "$ZIP" ]; then
+            rm -rf extracted-source
+            mkdir -p extracted-source
+            unzip -oq "$ZIP" -d extracted-source
+          fi
+
+      - name: Locate Gradle project
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_FILE="$(find . -maxdepth 4 -type f -name build.gradle -not -path './.git/*' | head -n 1)"
+          if [ -z "$BUILD_FILE" ]; then
+            echo "::error::build.gradle not found"
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$BUILD_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found project: $PROJECT_DIR"
 
       - name: Build
         shell: bash
-        run: gradle --no-daemon clean build --stacktrace
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          gradle --no-daemon clean build --stacktrace
 
       - name: Collect JAR files
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release
-          find build/libs -maxdepth 1 -type f -name '*.jar' \
+          find "$PROJECT_DIR/build/libs" -maxdepth 1 -type f -name '*.jar' \
             ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec cp {} release/ \;
           test -n "$(find release -name '*.jar' -print -quit)" || { echo "::error::No JAR generated"; exit 1; }
           ls -lh release/
@@ -77,7 +86,6 @@ jobs:
         with:
           name: TACZYIGF-R64-Build-Reports
           path: |
-            build/reports/**
-            build/test-results/**
+            ${{ env.PROJECT_DIR }}/build/reports/**
           if-no-files-found: ignore
           retention-days: 30
