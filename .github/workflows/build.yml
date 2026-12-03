@@ -1,4 +1,4 @@
-name: Build TACZYIGF R65
+name: Build Mods (TACZYIGF R65 & ZoneTaskManager)
 
 on:
   workflow_dispatch:
@@ -6,13 +6,6 @@ on:
     branches:
       - main
       - master
-    paths:
-      - 'src/**'
-      - 'build.gradle'
-      - 'gradle.properties'
-      - 'settings.gradle'
-      - 'TACZYIGF-R65-fixed.zip'
-      - '.github/workflows/build.yml'
   pull_request:
     branches:
       - main
@@ -23,7 +16,7 @@ permissions:
 
 jobs:
   build:
-    name: Compile TACZYIGF R65
+    name: Compile Forge 1.20.1 Mods
     runs-on: ubuntu-latest
 
     steps:
@@ -41,67 +34,51 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Locate or extract source
-        shell: bash
-        run: |
-          set -euo pipefail
-          ZIP_FILE="TACZYIGF-R65-fixed.zip"
-          if [ -f "$ZIP_FILE" ]; then
-            rm -rf extracted-source
-            mkdir -p extracted-source
-            unzip -oq "$ZIP_FILE" -d extracted-source
-            PROJECT_DIR="extracted-source"
-          else
-            BUILD_FILE="$(find . -type f \( -name build.gradle -o -name build.gradle.kts \) -not -path './.git/*' | head -n 1)"
-            if [ -z "$BUILD_FILE" ]; then
-              echo "::error::Gradle project not found."
-              exit 1
-            fi
-            PROJECT_DIR="$(dirname "$BUILD_FILE")"
-          fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
-
-      - name: Build Mod
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          gradle --no-daemon clean build --stacktrace
-
-      - name: Collect JAR files
+      - name: Build mods from ZIPs or repo root
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release
-          find "$PROJECT_DIR/build/libs" \
-            -maxdepth 1 \
-            -type f \
-            -name '*.jar' \
-            ! -name '*-sources.jar' \
-            ! -name '*-javadoc.jar' \
-            -exec cp {} release/ \;
-          if [ -z "$(find release -name '*.jar' -print -quit)" ]; then
-            echo "::error::No JAR files generated."
+
+          build_project() {
+            local dir="$1"
+            echo "=== Building $dir ==="
+            (
+              cd "$dir"
+              gradle --no-daemon clean build --stacktrace
+              find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec cp {} ../release/ \;
+            )
+          }
+
+          BUILT=0
+          for zip_name in TACZYIGF-R65-fixed.zip ZoneTaskManager_v2-fixed.zip; do
+            if [ -f "$zip_name" ]; then
+              dir="build_${zip_name%.zip}"
+              rm -rf "$dir"
+              mkdir -p "$dir"
+              unzip -oq "$zip_name" -d "$dir"
+              build_project "$dir"
+              BUILT=1
+            fi
+          done
+
+          if [ "$BUILT" -eq 0 ] && [ -f "build.gradle" ]; then
+            gradle --no-daemon clean build --stacktrace
+            find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -exec cp {} release/ \;
+            BUILT=1
+          fi
+
+          if [ "$BUILT" -eq 0 ] || [ -z "$(find release -name '*.jar' -print -quit)" ]; then
+            echo "::error::未找到可编译的源码压缩包或 build.gradle，或未生成 JAR 文件。"
             exit 1
           fi
+
           ls -lh release/
 
-      - name: Upload Mod JAR
+      - name: Upload Compiled JARs
         uses: actions/upload-artifact@v4
         with:
-          name: TACZYIGF-R65-Mod
+          name: Compiled-Mods-1.20.1
           path: release/*.jar
           if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload build reports on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: TACZYIGF-R65-Build-Reports
-          path: |
-            ${{ env.PROJECT_DIR }}/build/reports/**
-            ${{ env.PROJECT_DIR }}/build/logs/**
-          if-no-files-found: ignore
           retention-days: 30
